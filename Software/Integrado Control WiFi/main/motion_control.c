@@ -32,7 +32,13 @@ static motion_status_t s_status;
 /* Controller internal state (only touched by the motion task) */
 static rp_motion_state_t s_state = RP_MOTION_DISARMED;
 static float s_speed_pct = 0.0f;   /* ramped */
-static float s_steer_deg = 0.0f;   /* ramped */
+static float s_steer_deg = 0.0f;   /* ramped steering command (-DRIVE_MAX..+DRIVE_MAX) */
+
+/* Servo test request (written by the web server, read by the motion task) */
+static portMUX_TYPE s_test_lock = portMUX_INITIALIZER_UNLOCKED;
+static float    s_test_deg = 0.0f;
+static uint32_t s_test_until_ms = 0;
+static bool     s_test_was_active = false;   /* motion task only */
 
 static const kinematics_cfg_t s_kin_cfg = {
     .wheelbase_m   = VEHICLE_WHEELBASE_M,
@@ -41,6 +47,8 @@ static const kinematics_cfg_t s_kin_cfg = {
     .min_inner_ratio = EDIFF_MIN_INNER_RATIO,
     .max_speed_pct = MOTION_MAX_SPEED_PCT,
     .max_steer_deg = SERVO_MAX_STEER_DEG,
+    .cmd_max_steer_deg = DRIVE_MAX_STEER_DEG,
+    .steer_assist_gain = STEER_ASSIST_GAIN,
 };
 
 static inline uint32_t now_ms(void)
@@ -143,7 +151,8 @@ static void apply_ramps(float target_speed, float target_steer, float dt)
 }
 
 /* =========================================================================
- * Stage 4: closed-loop wheel speed (PI on the encoder speed, feed-forward duty)
+ * Stage 4: closed-loop wheel speed (feed-forward from the identified motor
+ * model + PI on the encoder speed, see SPEED_CTRL_* in app_config.h)
  * ========================================================================= */
 typedef struct {
     float integ;            /* integral term, % duty */
@@ -163,7 +172,8 @@ static void speed_pi_reset(speed_pi_t *pi)
     pi->last_target = 0.0f;
 }
 
-/* target_pct: wheel command (-100..100), meas_rpm: encoder wheel speed (+ = forward) */
+/* target_pct: wheel command (-100..100), meas_rpm: encoder wheel speed (+ = forward).
+ * Returns the motor duty (-100..100); it already includes the dead-zone feed-forward. */
 static float speed_pi(speed_pi_t *pi, float target_pct, float meas_rpm, float dt)
 {
     /* stopped, or direction change: start the integral from zero */
@@ -175,13 +185,15 @@ static float speed_pi(speed_pi_t *pi, float target_pct, float meas_rpm, float dt
         return 0.0f;
     }
 
-    const float meas_pct = meas_rpm * 100.0f / WHEEL_MAX_RPM;
-    const float err = target_pct - meas_pct;
+    /* speeds in deg/s of the wheel (1 rpm = 6 deg/s) */
+    const float vref = target_pct / 100.0f * WHEEL_MAX_RPM * 6.0f;
+    const float err  = vref - meas_rpm * 6.0f;
+    const float ff   = copysignf(SPEED_CTRL_DEADBAND_PCT, vref) + SPEED_CTRL_KFF_V * vref;
 
     float integ = clampf_(pi->integ + SPEED_CTRL_KI * err * dt,
                           -SPEED_CTRL_MAX_CORR_PCT, SPEED_CTRL_MAX_CORR_PCT);
     float corr  = clampf_(SPEED_CTRL_KP * err + integ, -SPEED_CTRL_MAX_CORR_PCT, SPEED_CTRL_MAX_CORR_PCT);
-    float out   = target_pct + corr;
+    float out   = ff + corr;
 
     /* anti-windup: at full duty, don't keep integrating further into the limit */
     if (fabsf(out) > MOTION_MAX_SPEED_PCT) {
@@ -210,6 +222,35 @@ static float deadband_comp(float duty)
 }
 
 /* =========================================================================
+ * Servo test
+ * ========================================================================= */
+static bool servo_test_get(float *deg)
+{
+    taskENTER_CRITICAL(&s_test_lock);
+    bool active = (int32_t)(s_test_until_ms - now_ms()) > 0;
+    *deg = s_test_deg;
+    taskEXIT_CRITICAL(&s_test_lock);
+    return active;
+}
+
+void motion_control_servo_test(float offset_deg)
+{
+    if (offset_deg != offset_deg) offset_deg = 0.0f;     /* NaN */
+    offset_deg = clampf_(offset_deg, -90.0f, 90.0f);
+    taskENTER_CRITICAL(&s_test_lock);
+    s_test_deg = offset_deg;
+    s_test_until_ms = now_ms() + SERVO_TEST_TIMEOUT_MS;
+    taskEXIT_CRITICAL(&s_test_lock);
+}
+
+void motion_control_servo_test_stop(void)
+{
+    taskENTER_CRITICAL(&s_test_lock);
+    s_test_until_ms = now_ms();
+    taskEXIT_CRITICAL(&s_test_lock);
+}
+
+/* =========================================================================
  * Stage 6: output - wheel mapping, polarity, enable, hardware
  * ========================================================================= */
 static void drive_outputs(const wheel_cmd_t *w, float dt)
@@ -220,12 +261,15 @@ static void drive_outputs(const wheel_cmd_t *w, float dt)
     float left_cmd  = w->left_pct;
     float right_cmd = w->right_pct;
 
+    bool closed_loop = false;
 #if SPEED_CTRL_ENABLED
     encoders_state_t enc;
     encoders_get(&enc);
     if (outputs_on && enc.ok) {
+        /* the speed loop gives the duty directly (its feed-forward covers the dead zone) */
         left_cmd  = speed_pi(&s_pi_left,  w->left_pct,  enc.rpm_left,  dt);
         right_cmd = speed_pi(&s_pi_right, w->right_pct, enc.rpm_right, dt);
+        closed_loop = true;
     } else {
         speed_pi_reset(&s_pi_left);
         speed_pi_reset(&s_pi_right);
@@ -234,8 +278,8 @@ static void drive_outputs(const wheel_cmd_t *w, float dt)
     (void)dt;
 #endif
 
-    float left  = outputs_on ? deadband_comp(left_cmd)  : 0.0f;
-    float right = outputs_on ? deadband_comp(right_cmd) : 0.0f;
+    float left  = !outputs_on ? 0.0f : closed_loop ? left_cmd  : deadband_comp(left_cmd);
+    float right = !outputs_on ? 0.0f : closed_loop ? right_cmd : deadband_comp(right_cmd);
 
 #if MOTOR_LEFT_INVERT
     left = -left;
@@ -258,9 +302,17 @@ static void drive_outputs(const wheel_cmd_t *w, float dt)
 #endif
     }
 
-    if (fabsf(w->steer_deg - steering_get_deg()) > 0.05f) {
-        steering_set_deg(w->steer_deg);
+    float test_deg;
+    bool test = servo_test_get(&test_deg);
+    if (test) {
+        servo_set_angle_deg(90.0f + test_deg);      /* raw servo, no steering limits */
+    } else if (s_test_was_active || fabsf(w->steer_deg - steering_get_deg()) > 0.05f) {
+        steering_set_deg(w->steer_deg);             /* also restores steering after a test */
     }
+    if (test != s_test_was_active) {
+        ESP_LOGW(TAG, "Servo test %s", test ? "started (drive speed forced to 0)" : "ended");
+    }
+    s_test_was_active = test;
 
     taskENTER_CRITICAL(&s_status_lock);
     s_status.left_pct  = outputs_on ? left  : 0.0f;
@@ -290,6 +342,11 @@ static void motion_task(void *arg)
 
         float target_speed, target_steer;
         update_state(&cmd, link_ok, &target_speed, &target_steer);
+        float test_deg;
+        bool test = servo_test_get(&test_deg);
+        if (test) {
+            target_speed = 0.0f;            /* no driving while the servo is being tested */
+        }
         apply_ramps(target_speed, target_steer, dt);
 
         wheel_cmd_t wheels;
@@ -300,7 +357,9 @@ static void motion_task(void *arg)
         s_status.state     = s_state;
         s_status.link_ok   = link_ok;
         s_status.speed_pct = s_speed_pct;
-        s_status.steer_deg = s_steer_deg;
+        s_status.steer_deg = wheels.steer_deg;     /* front wheel angle actually commanded */
+        s_status.servo_test = test;
+        s_status.servo_test_deg = test_deg;
         taskEXIT_CRITICAL(&s_status_lock);
 
         esp_task_wdt_reset();

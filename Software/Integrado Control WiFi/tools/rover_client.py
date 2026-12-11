@@ -49,7 +49,7 @@ def cmd_telemetry(args):
     if args.csv:
         fh = open(args.csv, "w", newline="", encoding="utf-8")
         writer = csv.writer(fh)
-        writer.writerow(["t", "state", "temp", "hum", "press", "gas_kohm",
+        writer.writerow(["t", "state", "temp", "hum", "press",
                          "ax", "ay", "az", "gx", "gy", "gz", "roll", "pitch", "yaw",
                          "left", "right", "servo", "failsafe",
                          "enc_left_rpm", "enc_right_rpm", "enc_left_mps", "enc_right_mps",
@@ -69,7 +69,7 @@ def cmd_telemetry(args):
                       f"R={enc.get('right_rpm', 0):6.1f} rpm {enc.get('dist_m', 0):7.2f} m")
                 if writer:
                     writer.writerow([f"{t0:.3f}", d.get("state"), d.get("temp"), d.get("hum"), d.get("press"),
-                                     d.get("gas"), imu.get("ax"), imu.get("ay"), imu.get("az"),
+                                     imu.get("ax"), imu.get("ay"), imu.get("az"),
                                      imu.get("gx"), imu.get("gy"), imu.get("gz"),
                                      imu.get("roll"), imu.get("pitch"), imu.get("yaw"),
                                      mot.get("left"), mot.get("right"), d.get("servo"),

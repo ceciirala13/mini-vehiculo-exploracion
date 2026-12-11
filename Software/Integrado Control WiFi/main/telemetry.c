@@ -5,6 +5,7 @@
 
 #include "telemetry.h"
 #include "app_config.h"
+#include "battery.h"
 #include "camera_service.h"
 #include "drive_command.h"
 #include "encoders.h"
@@ -29,6 +30,16 @@ static const char *state_name(uint8_t s)
 static const char *b(bool v)
 {
     return v ? "true" : "false";
+}
+
+/* {"volt":V,"pct":P,"adc_mv":mV} or null when there is no reading or no battery connected */
+static void battery_json(char *buf, size_t size, const battery_reading_t *r)
+{
+    if (r->present) {
+        snprintf(buf, size, "{\"volt\":%.2f,\"pct\":%.0f,\"adc_mv\":%d}", r->volt, r->pct, r->adc_mv);
+    } else {
+        snprintf(buf, size, "null");
+    }
 }
 
 void telemetry_build(rover_telemetry_t *t)
@@ -56,7 +67,6 @@ void telemetry_build(rover_telemetry_t *t)
     t->temp_c    = vs.env.temperature_c;
     t->hum_pct   = vs.env.humidity_pct;
     t->press_hpa = vs.env.pressure_hpa;
-    t->gas_ohm   = vs.env.gas_resistance_ohm;
 
     t->motor_left_pct  = ms.left_pct;
     t->motor_right_pct = ms.right_pct;
@@ -73,7 +83,6 @@ void telemetry_build(rover_telemetry_t *t)
     uint8_t st = 0;
     if (vs.imu_ok)                         st |= RP_ST_MPU_OK;
     if (vs.env_ok)                         st |= RP_ST_BME_OK;
-    if (vs.env_ok && vs.env.gas_valid)     st |= RP_ST_GAS_VALID;
     if (enc.ok)                            st |= RP_ST_ENC_OK;
     if (ms.state == RP_MOTION_FAILSAFE)    st |= RP_ST_FAILSAFE;
     if (ms.state == RP_MOTION_ARMED)       st |= RP_ST_ARMED;
@@ -90,9 +99,16 @@ size_t telemetry_to_json(char *buf, size_t size)
     drive_command_state_t cmd;
     drive_command_get(&cmd);
 
+    battery_state_t bat;
+    battery_get(&bat);
+    motion_status_t ms_test;
+    motion_control_get_status(&ms_test);
+    char bat_motors[64], bat_ctrl[64];
+    battery_json(bat_motors, sizeof(bat_motors), &bat.motors);
+    battery_json(bat_ctrl, sizeof(bat_ctrl), &bat.ctrl);
+
     const bool bme_ok   = (t.status & RP_ST_BME_OK) != 0;
     const bool mpu_ok   = (t.status & RP_ST_MPU_OK) != 0;
-    const bool gas_ok   = (t.status & RP_ST_GAS_VALID) != 0;
     const bool enc_ok   = (t.status & RP_ST_ENC_OK) != 0;
     const bool failsafe = (t.status & RP_ST_FAILSAFE) != 0;
     const bool armed    = (t.status & RP_ST_ARMED) != 0;
@@ -101,7 +117,7 @@ size_t telemetry_to_json(char *buf, size_t size)
     int n = snprintf(buf, size,
         "{"
         "\"rover_connected\":true,\"uptime_ms\":%lu,\"proto\":%u,"
-        "\"temp\":%.2f,\"hum\":%.2f,\"press\":%.2f,\"gas\":%.2f,\"gas_valid\":%s,"
+        "\"temp\":%.2f,\"hum\":%.2f,\"press\":%.2f,"
         "\"bme_ok\":%s,\"mpu_ok\":%s,"
         "\"imu\":{\"ax\":%.3f,\"ay\":%.3f,\"az\":%.3f,\"gx\":%.2f,\"gy\":%.2f,\"gz\":%.2f,"
         "\"roll\":%.2f,\"pitch\":%.2f,\"yaw\":%.2f},"
@@ -111,10 +127,12 @@ size_t telemetry_to_json(char *buf, size_t size)
         "\"failsafe\":%s,\"armed\":%s,\"state\":\"%s\","
         "\"cmd\":{\"speed\":%.1f,\"angle\":%.1f,\"estop\":%s,\"client_active\":%s,\"age_ms\":%ld,\"bridge_ok\":%s},"
         "\"sys\":{\"heap\":%u,\"min_heap\":%u,\"psram\":%u,\"stations\":%d},"
-        "\"cam\":{\"ok\":%s,\"fps\":%.1f,\"size\":%u,\"res\":%d,\"max_res\":%d}"
+        "\"cam\":{\"ok\":%s,\"fps\":%.1f,\"size\":%u,\"res\":%d,\"max_res\":%d},"
+        "\"battery\":{\"motors\":%s,\"esp\":%s},"
+        "\"servo_test\":{\"active\":%s,\"deg\":%.1f}"
         "}",
         (unsigned long)t.uptime_ms, (unsigned)ROVER_FW_VERSION,
-        t.temp_c, t.hum_pct, t.press_hpa, t.gas_ohm / 1000.0f, b(gas_ok),
+        t.temp_c, t.hum_pct, t.press_hpa,
         b(bme_ok), b(mpu_ok),
         t.ax_g, t.ay_g, t.az_g, t.gx_dps, t.gy_dps, t.gz_dps,
         t.roll_deg, t.pitch_deg, t.yaw_deg,
@@ -130,7 +148,9 @@ size_t telemetry_to_json(char *buf, size_t size)
         wifi_ap_station_count(),
         b(camera_service_available()), camera_service_get_fps(),
         (unsigned)camera_service_get_last_size(), camera_service_get_resolution(),
-        camera_service_get_max_resolution());
+        camera_service_get_max_resolution(),
+        bat_motors, bat_ctrl,
+        b(ms_test.servo_test), ms_test.servo_test_deg);
 
     return (n > 0 && (size_t)n < size) ? (size_t)n : 0;
 }

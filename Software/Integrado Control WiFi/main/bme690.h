@@ -17,14 +17,11 @@ typedef struct {
     float    temperature_c;
     float    humidity_pct;
     float    pressure_hpa;
-    uint32_t gas_resistance_ohm;
-    uint8_t  gas_valid;
-    uint8_t  heater_stable;
 } bme690_sensor_data_t;
 
 /**
  * @brief Initialize dedicated I2C master bus 1, configure Bosch BME690 sensor,
- * oversampling, and gas heater profile.
+ * and oversampling (gas heater disabled).
  * @return ESP_OK on success, error code otherwise.
  */
 esp_err_t bme690_sensor_init(void);

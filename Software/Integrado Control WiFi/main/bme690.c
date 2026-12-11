@@ -120,10 +120,8 @@ esp_err_t bme690_sensor_init(void)
         return ESP_FAIL;
     }
 
-    // 5. Configure gas heater profile
-    s_bme_heatr_conf.enable     = BME69X_ENABLE;
-    s_bme_heatr_conf.heatr_temp = BME690_GAS_HEATER_TEMP_C;
-    s_bme_heatr_conf.heatr_dur  = BME690_GAS_HEATER_DUR_MS;
+    // 5. Gas measurement is not used: keep the hot plate off
+    s_bme_heatr_conf.enable     = BME69X_DISABLE;
     rslt = bme69x_set_heatr_conf(BME69X_FORCED_MODE, &s_bme_heatr_conf, &s_bme_dev);
     if (rslt != BME69X_OK) {
         ESP_LOGE(TAG, "bme69x_set_heatr_conf failed: %d", rslt);
@@ -149,8 +147,7 @@ esp_err_t bme690_sensor_read(bme690_sensor_data_t *data)
     }
 
     // Calculate delay required for sensor measurement
-    uint32_t meas_dur_us = bme69x_get_meas_dur(BME69X_FORCED_MODE, &s_bme_conf, &s_bme_dev) +
-                           (BME690_GAS_HEATER_DUR_MS * 1000);
+    uint32_t meas_dur_us = bme69x_get_meas_dur(BME69X_FORCED_MODE, &s_bme_conf, &s_bme_dev);
     s_bme_dev.delay_us(meas_dur_us, s_bme_dev.intf_ptr);
 
     struct bme69x_data raw_data;
@@ -161,12 +158,9 @@ esp_err_t bme690_sensor_read(bme690_sensor_data_t *data)
         return ESP_FAIL;
     }
 
-    data->temperature_c      = raw_data.temperature;
-    data->humidity_pct       = raw_data.humidity;
-    data->pressure_hpa       = raw_data.pressure / 100.0f; // Pa to hPa
-    data->gas_resistance_ohm = (uint32_t)raw_data.gas_resistance;
-    data->gas_valid          = (raw_data.status & BME69X_GASM_VALID_MSK) ? 1 : 0;
-    data->heater_stable      = (raw_data.status & BME69X_HEAT_STAB_MSK)  ? 1 : 0;
+    data->temperature_c = raw_data.temperature;
+    data->humidity_pct  = raw_data.humidity;
+    data->pressure_hpa  = raw_data.pressure / 100.0f; // Pa to hPa
 
     // Dynamically update ambient temperature for next reading compensation
     s_bme_dev.amb_temp = (int8_t)raw_data.temperature;

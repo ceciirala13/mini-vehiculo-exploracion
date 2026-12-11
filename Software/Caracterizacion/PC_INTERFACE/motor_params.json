@@ -1,0 +1,36 @@
+{
+  "MOTOR": {
+    "ACCEL": 1500.0,
+    "CPR": 1497.6,
+    "DEADBAND": 42.0,
+    "ENC_SIGN": -1.0,
+    "FF_ON": false,
+    "GEAR": 1.0,
+    "KD": 0.12928,
+    "KFF_A": 0.00395,
+    "KFF_V": 0.0473,
+    "KI": 1.7549,
+    "KP": 2.1301,
+    "MOTOR_SIGN": 1.0,
+    "SETTLE_MS": 300.0,
+    "SLEW": 200.0,
+    "STALL_U": 30.0,
+    "TEST_UCAP": 60.0,
+    "TOL": 2.0,
+    "U_MAX": 100.0,
+    "VACC": 0.0,
+    "VEL_N": 5.0,
+    "VKI": 0.2,
+    "VKP": 0.03,
+    "VMAX": 360.0,
+    "modelo": {
+      "K": 15.36113,
+      "tau": 0.06069,
+      "u0": 39.71
+    }
+  },
+  "_nota": "Valores que la PC manda al ESP32 (PARAM). Rueda trasera del rover: encoder Hall 11 PPR, reduccion 1:45 -> CPR 1980 cuentas por vuelta de rueda. Angulos en grados de rueda.",
+  "config": {
+    "enviar_al_conectar": true
+  }
+}

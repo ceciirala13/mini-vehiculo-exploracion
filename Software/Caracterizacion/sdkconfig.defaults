@@ -1,0 +1,13 @@
+# Caracterizacion de un motor del rover: ESP32-S3-WROOM-1-N8R8
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+
+# 1 ms de tick: el periodo de control de 8 ms es exacto
+CONFIG_FREERTOS_HZ=1000
+
+# Consola en el USB nativo (el mismo puerto de flasheo). Despues del arranque el firmware instala el
+# driver USB-Serial-JTAG y manda los logs como lineas "# ..." junto con el protocolo de la PC.
+# GPIO43/44 (UART0) son el encoder izquierdo: no usar el UART0 para la consola.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_LOG_COLORS=n

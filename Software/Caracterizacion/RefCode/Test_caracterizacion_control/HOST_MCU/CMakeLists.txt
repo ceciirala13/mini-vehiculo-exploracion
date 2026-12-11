@@ -1,0 +1,6 @@
+# HOST MCU (ESP32-S3 #2): puente USB (PC) <-> ESP-NOW (MAIN y AUX)
+cmake_minimum_required(VERSION 3.16)
+# Componentes compartidos con MAIN y AUX (r1_protocol)
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../common/components")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(host_mcu)

@@ -1,0 +1,20 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "cmd.c"
+        "pc_link.c"
+        "motor_test.c"
+        "motor_drv.c"
+        "encoder.c"
+        "params.c"
+        "pid.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        esp_driver_gpio
+        esp_driver_mcpwm
+        esp_driver_pcnt
+        esp_driver_usb_serial_jtag
+        esp_timer
+        nvs_flash
+)

@@ -2,8 +2,8 @@
  * @file encoders.h
  * @brief Quadrature wheel encoders on the S3 pulse counter (PCNT).
  *
- * Hall encoders, 11 PPR on the motor shaft, 1:45 gearbox. Both edges of both
- * phases are counted (x4), so one wheel revolution = 11 * 4 * 45 = 1980 counts.
+ * Hall encoders, 11 PPR on the motor shaft, 1:34 gearbox (measured). Both edges of
+ * both phases are counted (x4), so one wheel revolution = 11 * 4 * 34 = 1496 counts.
  * Counting is done in hardware; the CPU only reads the totals.
  *
  * encoders_update() must be called at a fixed rate by a single task (the

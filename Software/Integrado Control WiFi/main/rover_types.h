@@ -22,7 +22,6 @@ extern "C" {
 #define RP_ST_ENC_OK                0x04    /* wheel encoders running (was MOTOR_FAULT) */
 #define RP_ST_FAILSAFE              0x08
 #define RP_ST_ARMED                 0x10
-#define RP_ST_GAS_VALID             0x20
 #define RP_ST_LINK_OK               0x40    /* motion_control is receiving fresh commands */
 
 /* Safety state machine (motion_control.c) */
@@ -45,7 +44,6 @@ typedef struct {
     float    temp_c;
     float    hum_pct;
     float    press_hpa;
-    uint32_t gas_ohm;
 
     /* Actuators (actual, after ramps and compensation) */
     float    motor_left_pct;

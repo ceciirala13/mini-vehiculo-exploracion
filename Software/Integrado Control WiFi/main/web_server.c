@@ -7,10 +7,12 @@
 #include "app_config.h"
 #include "camera_service.h"
 #include "drive_command.h"
+#include "motion_control.h"
 #include "telemetry.h"
 #include "rover_types.h"
 #include "wifi_ap.h"
 #include "esp_http_server.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -33,7 +35,7 @@ static const char *STREAM_CONTENT_TYPE = "multipart/x-mixed-replace;boundary=" P
 static const char *STREAM_BOUNDARY = "\r\n--" PART_BOUNDARY "\r\n";
 static const char *STREAM_PART = "Content-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n";
 
-#define JSON_BUF_SIZE   1280
+#define JSON_BUF_SIZE   1536
 #define WS_RX_MAX       256
 
 /* =========================================================================
@@ -88,6 +90,9 @@ static esp_err_t index_handler(httpd_req_t *req)
     /* EMBED_TXTFILES appends a NUL terminator */
     const size_t len = (size_t)(index_html_end - index_html_start) - 1;
     httpd_resp_set_type(req, "text/html; charset=utf-8");
+    /* never let the browser keep an old GUI after a reflash */
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store, no-cache, must-revalidate");
+    httpd_resp_set_hdr(req, "Pragma", "no-cache");
     return httpd_resp_send(req, index_html_start, len);
 }
 
@@ -117,6 +122,25 @@ static esp_err_t api_control_handler(httpd_req_t *req)
     char resp[160];
     snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"speed\":%.1f,\"angle\":%.1f,\"failsafe\":%s,\"rover_connected\":true}",
              speed, angle, (t.status & RP_ST_FAILSAFE) ? "true" : "false");
+    return send_json(req, resp);
+}
+
+/* /api/servo_test?angle=-90..90 moves the raw servo to 90+angle (drive stops);
+ * /api/servo_test?off=1 ends the test. Repeat within SERVO_TEST_TIMEOUT_MS to keep it on. */
+static esp_err_t api_servo_test_handler(httpd_req_t *req)
+{
+    float v = 0.0f;
+    if (query_get_float(req, "off", &v) && v != 0.0f) {
+        motion_control_servo_test_stop();
+        return send_json(req, "{\"status\":\"ok\",\"servo_test\":false}");
+    }
+    if (!query_get_float(req, "angle", &v)) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "angle (-90..90) or off=1 required");
+        return ESP_FAIL;
+    }
+    motion_control_servo_test(v);
+    char resp[80];
+    snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"servo_test\":true,\"angle\":%.1f}", v);
     return send_json(req, resp);
 }
 
@@ -171,16 +195,20 @@ static esp_err_t resolution_handler(httpd_req_t *req)
 
 static esp_err_t status_handler(httpd_req_t *req)
 {
-    char resp[320];
+    /* the ELF hash changes with every different binary (also when only index.html changed) */
+    char sha[9];
+    esp_app_get_elf_sha256(sha, sizeof(sha));
+    char resp[384];
     snprintf(resp, sizeof(resp),
              "{\"board\":\"ESP32-S3 single-board\",\"sensor\":\"OV2640 2MP PLUS\",\"mode\":\"WiFi_AP\","
              "\"ip\":\"192.168.4.1\",\"ssid\":\"%s\",\"stations\":%d,\"free_heap\":%u,\"min_free_heap\":%u,"
-             "\"free_psram\":%u,\"stream_port\":%d,\"cam_max_res\":%d,\"proto\":%d}",
+             "\"free_psram\":%u,\"stream_port\":%d,\"cam_max_res\":%d,\"proto\":%d,"
+             "\"build\":\"%s\"}",
              WIFI_AP_SSID, wifi_ap_station_count(),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-             WEB_STREAM_PORT, camera_service_get_max_resolution(), ROVER_FW_VERSION);
+             WEB_STREAM_PORT, camera_service_get_max_resolution(), ROVER_FW_VERSION, sha);
     return send_json(req, resp);
 }
 
@@ -195,6 +223,13 @@ static void ws_handle_message(httpd_req_t *req, const char *msg)
         drive_command_estop();
     } else if (json_get_number(msg, "speed", &speed) && json_get_number(msg, "angle", &angle)) {
         drive_command_set(speed, angle);
+    }
+
+    if (json_get_number(msg, "servo_test", &v)) {
+        motion_control_servo_test(v);
+    }
+    if (json_get_number(msg, "servo_test_off", &v) && v != 0.0f) {
+        motion_control_servo_test_stop();
     }
 
     if (json_get_number(msg, "res", &v)) {
@@ -374,6 +409,7 @@ esp_err_t web_server_start(void)
     register_get(s_http, "/api/telemetry", api_telemetry_handler);
     register_get(s_http, "/api/control", api_control_handler);
     register_get(s_http, "/api/estop", api_estop_handler);
+    register_get(s_http, "/api/servo_test", api_servo_test_handler);
     register_get(s_http, "/capture", capture_handler);
     register_get(s_http, "/resolution", resolution_handler);
     register_get(s_http, "/status", status_handler);

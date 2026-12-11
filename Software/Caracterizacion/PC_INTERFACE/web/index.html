@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rover · Caracterización del motor</title>
+<style>
+  :root {
+    --bg0: #090c11; --bg1: #1a212c; --panel: rgba(16, 20, 28, 0.82); --line: rgba(255, 255, 255, 0.1);
+    --txt: #e9eef6; --mut: #8c99ad; --on: #22c55e; --stop: #ef4444; --acc: #4cc3ff; --warn: #f5a524;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(ellipse at 60% 35%, var(--bg1) 0%, var(--bg0) 72%);
+    color: var(--txt); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: grid; grid-template-columns: 500px 1fr; gap: 14px; padding: 14px; overflow: hidden;
+  }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+           backdrop-filter: blur(14px); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  #left { display: flex; flex-direction: column; min-height: 0; padding: 14px; }
+  #right { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  #right > .panel { padding: 12px 14px; }
+  #plotBox { padding: 10px 10px 6px !important; display: flex; flex-direction: column; flex: 1; min-height: 260px; }
+  #plotBox .ph { display: flex; justify-content: space-between; align-items: center; color: var(--mut);
+                 font-size: 12px; margin: 0 4px 4px; }
+  #plot { flex: 1; width: 100%; min-height: 0; }
+  #right > .panel { flex: none; }
+  #right > #plotBox { flex: 1; }
+  #resCard { max-height: 34vh; overflow-y: auto; }
+
+  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; gap: 8px; }
+  .head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+  .head h1 small { color: var(--mut); font-weight: 400; margin-left: 6px; }
+  .pills { display: flex; gap: 10px; }
+  .pill { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--stop); }
+  .pill.ok .dot { background: var(--on); box-shadow: 0 0 8px var(--on); }
+  .conn { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
+
+  select, input[type=number], input[type=text] {
+    min-height: 36px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line);
+    background: rgba(0,0,0,.35); color: var(--txt); font: 600 14px var(--mono); width: 100%; }
+  input:focus, select:focus { outline: 2px solid var(--acc); outline-offset: 0; }
+  button { font: inherit; color: var(--txt); cursor: pointer; }
+  .b { min-height: 36px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px;
+       background: rgba(255,255,255,.06); font-weight: 600; white-space: nowrap; }
+  .b:active { transform: scale(.97); }
+  .b:disabled { opacity: .45; cursor: default; transform: none; }
+  .b.acc { background: rgba(76,195,255,.16); border-color: rgba(76,195,255,.55); }
+  .b.go { background: rgba(34,197,94,.18); border-color: rgba(34,197,94,.55); }
+  .b.red { background: rgba(239,68,68,.2); border-color: rgba(239,68,68,.6); }
+  .b.warn { background: rgba(245,165,36,.16); border-color: rgba(245,165,36,.55); }
+  .stopall { width: 100%; min-height: 44px; margin-bottom: 10px; border-radius: 12px; font-weight: 700; font-size: 15px;
+             border: 1px solid rgba(239,68,68,.7); background: rgba(239,68,68,.28); }
+
+  .tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-bottom: 10px; }
+  .tab { min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.04);
+         color: var(--mut); font-size: 12px; font-weight: 600; padding: 2px; }
+  .tab.sel { color: var(--txt); background: rgba(76,195,255,.16); border-color: rgba(76,195,255,.55); }
+  .pages { overflow-y: auto; flex: 1; min-height: 0; padding-right: 4px; }
+  .page { display: none; }
+  .page.sel { display: block; }
+
+  .card { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.04); margin-bottom: 10px; }
+  .card h3, .panel h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; display: flex; justify-content: space-between;
+             align-items: baseline; gap: 8px; }
+  .card h3 em, .panel h3 em { font: 400 12px var(--mono); color: var(--mut); font-style: normal; }
+  .lbl { font-size: 11px; color: var(--mut); text-transform: uppercase; letter-spacing: .6px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .row > * { flex: 1; }
+  .row > .b, .row > .fix { flex: 0 0 auto; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .grid6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .stat { padding: 6px 8px; border-radius: 10px; background: rgba(0,0,0,.2); }
+  .stat span { display: block; font-size: 10px; color: var(--mut); text-transform: uppercase; letter-spacing: .5px; }
+  .stat b { font: 600 15px var(--mono); font-variant-numeric: tabular-nums; }
+  .hint { font-size: 12px; color: var(--mut); margin-top: 6px; }
+  .warnbox { font-size: 12px; color: #fcd9a0; background: rgba(245,165,36,.1); border: 1px solid rgba(245,165,36,.35);
+             border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
+  .res { font-size: 13px; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
+  td, th { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--mut); font-weight: 500; }
+  td input { min-height: 28px; padding: 2px 6px; font-size: 12px; }
+  .arm { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 8px 0; }
+  .arm input { width: 18px; height: 18px; accent-color: var(--warn); }
+  #log { font: 12px/1.35 var(--mono); height: 420px; overflow-y: auto; background: rgba(0,0,0,.25);
+         border-radius: 10px; padding: 8px; }
+  #log .ERR { color: #fca5a5; } #log .TX { color: #8fd3ff; } #log .EV { color: #fcd9a0; } #log .PC { color: #b8f7c8; }
+  #log .INFO { color: var(--mut); }
+  .toast { position: fixed; bottom: 18px; right: 18px; padding: 10px 14px; border-radius: 12px; background: #1d2633;
+           border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.5); opacity: 0; transition: opacity .25s;
+           pointer-events: none; max-width: 460px; }
+  .toast.show { opacity: 1; }
+  .toast.err { border-color: rgba(239,68,68,.7); }
+  .big { font-size: 18px; min-height: 52px; }
+  .huge { font-size: 22px; min-height: 72px; width: 100%; margin-top: 8px; }
+  .mut { color: var(--mut); }
+  ol { margin: 4px 0 0 18px; padding: 0; font-size: 12px; color: var(--mut); }
+  @media (max-width: 1100px) { body { grid-template-columns: 1fr; overflow: auto; } #plotBox { min-height: 340px; } }
+  input.bad { border-color: #e5484d !important; background: #3a1d1f !important; }
+</style>
+</head>
+<body>
+<div id="left" class="panel">
+  <div class="head">
+    <h1>Rover <small>caracterización del motor de rueda</small></h1>
+    <div class="pills">
+      <div class="pill" id="pPort"><i class="dot"></i>USB</div>
+      <div class="pill" id="pMcu"><i class="dot"></i>ESP32</div>
+    </div>
+  </div>
+  <div class="conn">
+    <select id="port"></select>
+    <button class="b acc" id="btnConn">Conectar</button>
+  </div>
+  <button class="stopall" id="btnStop" title="Esc o Espacio">■ PARAR <small>(Esc / Espacio)</small></button>
+  <div class="tabs">
+    <button class="tab sel" data-p="step">Lazo abierto</button>
+    <button class="tab" data-p="pid">Posición</button>
+    <button class="tab" data-p="vel">Velocidad</button>
+    <button class="tab" data-p="cpr">Encoder</button>
+    <button class="tab" data-p="params">Parámetros</button>
+    <button class="tab" data-p="log">Registro</button>
+  </div>
+
+  <div class="pages">
+    <!-- ============================== ESCALON (STEP) ============================== -->
+    <div class="page sel" id="pg-step">
+      <div class="warnbox">Rueda en el aire (rover sobre un soporte). La prueba la ejecuta el ESP32 con tope de PWM
+        (TEST_UCAP), recorrido máximo, corte por bloqueo y por pérdida de la PC. Empezar con u bajo.</div>
+      <div class="card">
+        <h3>Escalón a lazo abierto <em>STEP</em></h3>
+        <div class="hint" style="margin-top:0">Escalón de u (Tm = 8 ms): 0,5 s quieto, u durante la duración y 1 s
+          después. Ajusta G_pos = K / (s(τs+1)) y verifica el signo del encoder. Probar 2–3 amplitudes y ambos sentidos.</div>
+        <div class="grid4" style="margin-top:8px">
+          <div><div class="lbl">u [%] (±)</div><input type="text" inputmode="decimal" id="sU" value="30"></div>
+          <div><div class="lbl">Duración [ms]</div><input type="text" inputmode="decimal" id="sDur" value="1000"></div>
+          <div><div class="lbl">Recorrido máx [°]</div><input type="text" inputmode="decimal" id="sTrav" value="3600"></div>
+          <div><div class="lbl">Después</div><select id="sAfter"><option value="0">freno</option><option value="1">rueda libre</option></select></div>
+        </div>
+        <label class="arm"><input type="checkbox" id="sArm"> Rueda libre y zona despejada (confirmo antes de mover)</label>
+        <div class="row">
+          <button class="b go big" id="btnStep">▶ Iniciar escalón</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Rampa de zona muerta <em>RAMP</em></h3>
+        <div class="hint" style="margin-top:0">Escalera 0 → +u → 0 → −u → 0 de a 1 %. Da el u con el que arranca y se
+          detiene la rueda en cada sentido (zona muerta u0 → DEADBAND) y la velocidad de régimen en cada escalón (K).</div>
+        <div class="grid3" style="margin-top:8px">
+          <div><div class="lbl">u máx [%]</div><input type="text" inputmode="decimal" id="rU" value="40"></div>
+          <div><div class="lbl">ms por cada 1 %</div><input type="text" inputmode="decimal" id="rMs" value="100"></div>
+          <div><div class="lbl">Recorrido máx [°]</div><input type="text" inputmode="decimal" id="rTrav" value="360000"></div>
+        </div>
+        <div class="hint" id="rDur"></div>
+        <label class="arm"><input type="checkbox" id="rArm"> Rueda libre y zona despejada</label>
+        <div class="row"><button class="b go big" id="btnRamp">▶ Iniciar rampa</button></div>
+      </div>
+      <div class="card">
+        <h3>Modelo de la rueda <em id="mdlTxt1">sin modelo</em></h3>
+        <div class="grid3">
+          <div><div class="lbl">K [°/s por %]</div><input type="text" inputmode="decimal" id="mK"></div>
+          <div><div class="lbl">τ [s]</div><input type="text" inputmode="decimal" id="mTau"></div>
+          <div><div class="lbl">Zona muerta u0 [%]</div><input type="text" inputmode="decimal" id="mU0"></div>
+        </div>
+        <div class="row"><button class="b fix" id="btnSaveModel">Guardar modelo</button>
+          <span class="hint" style="margin:0">K y τ salen del STEP y u0 de la RAMP (<b>Aplicar sugeridos</b> en el
+            resultado). Orden sugerido: RAMP primero, después STEP. Lo usan los diseños de Posición y Velocidad.</span></div>
+      </div>
+    </div>
+
+    <!-- ============================== POSICION (PID_STEP) ============================== -->
+    <div class="page" id="pg-pid">
+      <div class="card">
+        <h3>Ganancias del PID de posición <em id="gTxt"></em></h3>
+        <div class="grid4">
+          <div><div class="lbl">Kp</div><input type="text" inputmode="decimal" id="gKP"></div>
+          <div><div class="lbl">Ki</div><input type="text" inputmode="decimal" id="gKI"></div>
+          <div><div class="lbl">Kd</div><input type="text" inputmode="decimal" id="gKD"></div>
+          <div><div class="lbl">&nbsp;</div><button class="b acc" id="btnPid" style="width:100%">Enviar</button></div>
+        </div>
+        <div class="hint">u [%] = Kp·e + Ki·∫e + Kd·de/dt, e en grados de rueda. Se guardan en motor_params.json.
+          Decimales con coma o punto.</div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <button class="b fix" id="btnFF" style="min-width:230px">Prealimentación: —</button>
+          <span class="hint" id="ffTxt" style="margin:0"></span>
+        </div>
+        <div class="hint">Prealimentación del perfil: u += KFF_V·vref + KFF_A·aref. Actúa con perfil (VMAX/ACCEL);
+          con escalón puro no hace nada.</div>
+      </div>
+      <div class="card">
+        <h3>Diseño a partir del modelo <em id="mdlTxt">sin modelo</em></h3>
+        <div class="grid4">
+          <div><div class="lbl">Escalón [°]</div><input type="text" inputmode="decimal" id="dStep" value="90"></div>
+          <div><div class="lbl">Sobrepico máx [%]</div><input type="text" inputmode="decimal" id="dOs" value="10"></div>
+          <div><div class="lbl">u máx [%]</div><input type="text" inputmode="decimal" id="dUmax" value="60"></div>
+          <div><div class="lbl">&nbsp;</div><button class="b acc" id="btnDesign" style="width:100%">Diseñar</button></div>
+        </div>
+        <div class="res" id="dRes" style="margin-top:8px"></div>
+        <button class="b go" id="btnUseGains" hidden style="margin-top:6px">Usar estas ganancias</button>
+      </div>
+      <div class="card">
+        <h3>Escalón a lazo cerrado <em>PID_STEP</em></h3>
+        <div class="grid4">
+          <div><div class="lbl">Escalón [°]</div><input type="text" inputmode="decimal" id="vStep" value="90"></div>
+          <div><div class="lbl">Duración [ms]</div><input type="text" inputmode="decimal" id="vDur" value="2000"></div>
+          <div><div class="lbl">Perfil</div><select id="vProf"><option value="1" selected>VMAX/ACCEL (+ prealim.)</option><option value="0">escalón</option></select></div>
+          <div><div class="lbl">&nbsp;</div><button class="b go" id="btnVal" style="width:100%">▶ Correr</button></div>
+        </div>
+        <label class="arm"><input type="checkbox" id="vArm"> Rueda libre y zona despejada</label>
+        <div class="hint" id="vHint"></div>
+        <div class="hint">Al terminar la rueda queda sosteniendo la posición con el PID: <b>PARAR</b> la suelta (freno).
+          El gráfico muestra lo medido junto con la simulación del modelo con las mismas ganancias.</div>
+      </div>
+    </div>
+
+    <!-- ============================== VELOCIDAD ============================== -->
+    <div class="page" id="pg-vel">
+      <div class="card">
+        <h3>Control de velocidad <em id="vcMode">—</em></h3>
+        <div class="grid3">
+          <div><div class="lbl">Objetivo [°/s]</div><input type="text" inputmode="decimal" id="vcTarget" value="360"></div>
+          <div class="stat"><span>= rpm de rueda</span><b id="vcRpm">60.0</b></div>
+          <div class="stat"><span>= m/s (rueda 60 mm)</span><b id="vcMps">0.19</b></div>
+        </div>
+        <input type="range" id="vcSlider" min="-720" max="720" step="10" value="360" style="margin-top:8px">
+        <label class="arm"><input type="checkbox" id="vcArm"> Rueda libre y zona despejada (para arrancar)</label>
+        <div class="row">
+          <button class="b go big" id="btnVelGo">▶ Girar / cambiar velocidad</button>
+          <button class="b red big fix" id="btnVelStop">■ Frenar</button>
+        </div>
+        <div class="grid4" style="margin-top:8px">
+          <div class="stat"><span>Objetivo</span><b id="vcObj">—</b></div>
+          <div class="stat"><span>Referencia</span><b id="vcRef">—</b></div>
+          <div class="stat"><span>Medida</span><b id="vcMeas">—</b></div>
+          <div class="stat"><span>Error</span><b id="vcErr">—</b></div>
+        </div>
+        <div class="hint">El ESP32 mantiene la velocidad hasta <b>Frenar</b> / <b>PARAR</b>, y frena solo si la PC deja de
+          responder. Con la rueda girando, <b>Girar / cambiar</b> cambia el objetivo sin volver a confirmar. La referencia
+          sigue al objetivo con la rampa VACC. u = KFF_V·vref + DEADBAND·signo(vref) + PI(vref − ω).</div>
+      </div>
+      <div class="card">
+        <h3>Ganancias del PI de velocidad <em id="vgTxt"></em></h3>
+        <div class="grid4">
+          <div><div class="lbl">VKP [% por °/s]</div><input type="text" inputmode="decimal" id="vgKP"></div>
+          <div><div class="lbl">VKI [% por °]</div><input type="text" inputmode="decimal" id="vgKI"></div>
+          <div><div class="lbl">VACC [°/s²]</div><input type="text" inputmode="decimal" id="vgAcc"></div>
+          <div><div class="lbl">VEL_N [×8 ms]</div><input type="text" inputmode="decimal" id="vgN"></div>
+        </div>
+        <div class="row"><button class="b acc fix" id="btnVgSend">Enviar</button>
+          <span class="hint" style="margin:0">VACC = 0: la referencia salta. VEL_N: ventana de la velocidad medida
+            (más larga = menos ruido de cuantización y más retardo).</span></div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <button class="b fix" id="btnFF2" style="min-width:230px">Prealimentación: —</button>
+          <span class="hint" id="ffTxt2" style="margin:0"></span>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Diseño del PI a partir del modelo <em id="mdlTxt2">sin modelo</em></h3>
+        <div class="grid4">
+          <div><div class="lbl">Escalón [°/s]</div><input type="text" inputmode="decimal" id="vdStep" value="360"></div>
+          <div><div class="lbl">Sobrepico máx [%]</div><input type="text" inputmode="decimal" id="vdOs" value="10"></div>
+          <div><div class="lbl">u máx [%]</div><input type="text" inputmode="decimal" id="vdUmax" value="60"></div>
+          <div><div class="lbl">&nbsp;</div><button class="b acc" id="btnVDesign" style="width:100%">Diseñar</button></div>
+        </div>
+        <div class="res" id="vdRes" style="margin-top:8px"></div>
+        <button class="b go" id="btnVUse" hidden style="margin-top:6px">Usar estas ganancias</button>
+      </div>
+      <div class="card">
+        <h3>Escalón de velocidad a lazo cerrado <em>VEL_STEP</em></h3>
+        <div class="grid4">
+          <div><div class="lbl">Velocidad [°/s]</div><input type="text" inputmode="decimal" id="vsStep" value="360"></div>
+          <div><div class="lbl">Duración [ms]</div><input type="text" inputmode="decimal" id="vsDur" value="2000"></div>
+          <div><div class="lbl">Referencia</div><select id="vsProf"><option value="0" selected>escalón</option><option value="1">rampa VACC</option></select></div>
+          <div><div class="lbl">&nbsp;</div><button class="b go" id="btnVStep" style="width:100%">▶ Correr</button></div>
+        </div>
+        <label class="arm"><input type="checkbox" id="vsArm"> Rueda libre y zona despejada</label>
+        <div class="hint">0,5 s quieto, la velocidad durante la duración y 1 s de vuelta a 0 con el lazo cerrado.
+          El gráfico muestra ω medida, la referencia y la simulación del modelo con las ganancias vigentes.</div>
+      </div>
+    </div>
+
+    <!-- ============================== ENCODER (CPR) ============================== -->
+    <div class="page" id="pg-cpr">
+      <div class="card">
+        <h3>Calibración del encoder <em>CPR</em></h3>
+        <ol>
+          <li>Hacer una marca visible en la rueda (cinta) y otra fija en el chasis como referencia.</li>
+          <li>Iniciar: la rueda gira lento y constante.</li>
+          <li>Apretar <b>MARCA</b> (o la tecla <b>M</b>) cada vez que la marca de la rueda pasa por la referencia. 5–10 vueltas.</li>
+          <li>Abortar o esperar al tiempo máx. El análisis da las cuentas por vuelta (esperado 1980 = 11 PPR × 4 × 1:45).</li>
+        </ol>
+        <div class="grid4" style="margin-top:8px">
+          <div><div class="lbl">u [%] (±)</div><input type="text" inputmode="decimal" id="cU" value="20"></div>
+          <div><div class="lbl">Tiempo máx [s]</div><input type="text" inputmode="decimal" id="cT" value="60"></div>
+          <div><div class="lbl">Recorrido máx [°]</div><input type="text" inputmode="decimal" id="cTrav" value="36000"></div>
+          <div><div class="lbl">Marcas para terminar</div><input type="text" inputmode="decimal" id="cMarks" value="0"></div>
+        </div>
+        <label class="arm"><input type="checkbox" id="cArm"> Rueda libre y zona despejada</label>
+        <div class="row"><button class="b go big" id="btnCpr">▶ Iniciar giro</button></div>
+        <button class="b warn huge" id="btnMark" title="Tecla M" disabled>MARCA (M)</button>
+        <div class="grid3" style="margin-top:8px">
+          <div class="stat"><span>Marcas</span><b id="cMk">0</b></div>
+          <div class="stat"><span>Cuentas</span><b id="cCnt">—</b></div>
+          <div class="stat"><span>Vueltas (CPR cargado)</span><b id="cRev">—</b></div>
+        </div>
+        <div class="hint">Sin motor también se puede verificar: <b>ZERO</b>, girar la rueda una vuelta a mano y ver que
+          las cuentas suban ≈ 1980 (si bajan, cambiar ENC_SIGN).</div>
+        <div class="row"><button class="b fix" id="btnZero">ZERO (cuentas a 0)</button></div>
+      </div>
+    </div>
+
+    <!-- ============================== PARAMETROS ============================== -->
+    <div class="page" id="pg-params">
+      <div class="card">
+        <h3>Parámetros del motor <em>motor_params.json</em></h3>
+        <div class="row">
+          <button class="b" id="btnPrSave">Guardar</button>
+          <button class="b acc" id="btnPrPush">Guardar y enviar</button>
+        </div>
+        <table id="prTbl" style="margin-top:8px"></table>
+        <div class="row" style="margin-top:10px">
+          <button class="b" id="btnPushAll">Enviar todos al ESP32</button>
+          <button class="b warn" id="btnNvs">Guardar en el ESP32 (NVS)</button>
+        </div>
+        <label class="arm"><input type="checkbox" id="prAuto"> Enviar todos al conectar</label>
+        <div class="hint" id="prModel"></div>
+      </div>
+    </div>
+
+    <!-- ============================== REGISTRO ============================== -->
+    <div class="page" id="pg-log">
+      <div id="log"></div>
+      <div class="row">
+        <input type="text" id="cmd" placeholder="Comando para el ESP32 (HELP)">
+        <button class="b acc" id="btnCmd">Enviar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="right">
+  <div class="panel">
+    <h3>Motor en vivo <em id="mMode">—</em></h3>
+    <div class="grid6">
+      <div class="stat"><span>Ángulo [°]</span><b id="lDeg">—</b></div>
+      <div class="stat"><span>Velocidad [°/s · rpm]</span><b id="lRpm">—</b></div>
+      <div class="stat"><span>Cuentas</span><b id="lCnt">—</b></div>
+      <div class="stat"><span>u [%]</span><b id="lU">—</b></div>
+      <div class="stat"><span id="lRefL">Referencia</span><b id="lRef">—</b></div>
+      <div class="stat"><span id="lErrL">Error</span><b id="lErr">—</b></div>
+    </div>
+    <div class="grid6" style="margin-top:8px">
+      <div class="stat" style="grid-column: span 2"><span>Prueba</span><b id="tState">—</b></div>
+      <div class="stat"><span>Muestras</span><b id="tN">0</b></div>
+      <div class="stat"><span>Marcas</span><b id="tMarks">0</b></div>
+      <div class="stat"><span>Motivo</span><b id="tReason">—</b></div>
+      <button class="b red" id="btnAbort">Abortar</button>
+    </div>
+    <div class="row">
+      <label class="arm fix" style="margin:0"><input type="checkbox" id="tAuto" checked> Descargar y analizar al terminar</label>
+      <button class="b fix" id="btnFetch">Descargar última</button>
+      <select id="runs"></select><button class="b fix" id="btnRun">Ver</button>
+    </div>
+  </div>
+  <div class="panel" id="resCard" hidden>
+    <h3>Resultado <em id="resName"></em></h3>
+    <div class="res" id="resTxt"></div>
+    <table id="resTbl" style="margin-top:8px"></table>
+    <div class="row" id="resSugBox" style="margin-top:8px">
+      <div id="resSug" class="mut" style="font:12px var(--mono)"></div>
+      <button class="b acc" id="btnApplySug">Aplicar sugeridos</button>
+    </div>
+  </div>
+  <div class="panel" id="plotBox">
+    <div class="ph"><span id="plotTitle">En vivo</span>
+      <span><select id="plotSrc" style="min-height:26px;padding:2px 6px;font-size:12px;width:auto">
+        <option value="live">En vivo</option><option value="run">Última prueba</option><option value="design">Diseño</option></select></span></div>
+    <canvas id="plot"></canvas>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="plot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

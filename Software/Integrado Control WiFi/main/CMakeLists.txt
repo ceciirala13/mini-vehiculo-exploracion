@@ -5,6 +5,7 @@ idf_component_register(
         "kinematics.c"
         "dc_motors.c"
         "encoders.c"
+        "battery.c"
         "servo.c"
         "vehicle_state.c"
         "mpu6050.c"
@@ -26,7 +27,9 @@ idf_component_register(
         esp_driver_pcnt
         esp_driver_ledc
         esp_driver_spi
+        esp_adc
         esp_timer
+        esp_app_format
         esp_wifi
         esp_netif
         esp_event

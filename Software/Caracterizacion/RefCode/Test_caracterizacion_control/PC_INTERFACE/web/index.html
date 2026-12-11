@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 · Caracterización y control</title>
+<style>
+  :root {
+    --bg0: #090c11; --bg1: #1a212c; --panel: rgba(16, 20, 28, 0.82); --line: rgba(255, 255, 255, 0.1);
+    --txt: #e9eef6; --mut: #8c99ad; --on: #22c55e; --stop: #ef4444; --acc: #4cc3ff; --warn: #f5a524;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(ellipse at 60% 35%, var(--bg1) 0%, var(--bg0) 72%);
+    color: var(--txt); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: grid; grid-template-columns: 500px 1fr; gap: 14px; padding: 14px; overflow: hidden;
+  }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+           backdrop-filter: blur(14px); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  #left { display: flex; flex-direction: column; min-height: 0; padding: 14px; }
+  #right { display: grid; grid-template-rows: 1fr 1fr; gap: 14px; min-height: 0; }
+  #view3d { position: relative; overflow: hidden; }
+  #view3d canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  #plotBox { padding: 10px 10px 6px; display: flex; flex-direction: column; min-height: 0; }
+  #plotBox .ph { display: flex; justify-content: space-between; align-items: center; color: var(--mut);
+                 font-size: 12px; margin: 0 4px 4px; }
+  #plot { flex: 1; width: 100%; min-height: 0; }
+  .hud { position: absolute; top: 12px; left: 14px; font-size: 12px; color: var(--mut); pointer-events: none; }
+  .hud b { color: var(--txt); font: 600 13px var(--mono); }
+
+  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; gap: 8px; }
+  .head h1 { font-size: 16px; font-weight: 650; margin: 0; }
+  .head h1 small { color: var(--mut); font-weight: 400; margin-left: 6px; }
+  .pills { display: flex; gap: 10px; }
+  .pill { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--stop); }
+  .pill.ok .dot { background: var(--on); box-shadow: 0 0 8px var(--on); }
+  .conn { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
+
+  select, input[type=number], input[type=text] {
+    min-height: 36px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line);
+    background: rgba(0,0,0,.35); color: var(--txt); font: 600 14px var(--mono); width: 100%; }
+  input:focus, select:focus { outline: 2px solid var(--acc); outline-offset: 0; }
+  button { font: inherit; color: var(--txt); cursor: pointer; }
+  .b { min-height: 36px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px;
+       background: rgba(255,255,255,.06); font-weight: 600; white-space: nowrap; }
+  .b:active { transform: scale(.97); }
+  .b:disabled { opacity: .45; cursor: default; transform: none; }
+  .b.acc { background: rgba(76,195,255,.16); border-color: rgba(76,195,255,.55); }
+  .b.go { background: rgba(34,197,94,.18); border-color: rgba(34,197,94,.55); }
+  .b.red { background: rgba(239,68,68,.2); border-color: rgba(239,68,68,.6); }
+  .b.warn { background: rgba(245,165,36,.16); border-color: rgba(245,165,36,.55); }
+  .stopall { width: 100%; min-height: 44px; margin-bottom: 10px; border-radius: 12px; font-weight: 700; font-size: 15px;
+             border: 1px solid rgba(239,68,68,.7); background: rgba(239,68,68,.28); }
+
+  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+  .tab { min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.04);
+         color: var(--mut); font-size: 13px; font-weight: 600; }
+  .tab.sel { color: var(--txt); background: rgba(76,195,255,.16); border-color: rgba(76,195,255,.55); }
+  .pages { overflow-y: auto; flex: 1; min-height: 0; padding-right: 4px; }
+  .page { display: none; }
+  .page.sel { display: block; }
+
+  .card { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.04); margin-bottom: 10px; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; display: flex; justify-content: space-between;
+             align-items: baseline; gap: 8px; }
+  .card h3 em { font: 400 12px var(--mono); color: var(--mut); font-style: normal; }
+  .lbl { font-size: 11px; color: var(--mut); text-transform: uppercase; letter-spacing: .6px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .row > * { flex: 1; }
+  .row > .b, .row > .fix { flex: 0 0 auto; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .stat { padding: 6px 8px; border-radius: 10px; background: rgba(0,0,0,.2); }
+  .stat span { display: block; font-size: 10px; color: var(--mut); text-transform: uppercase; letter-spacing: .5px; }
+  .stat b { font: 600 15px var(--mono); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--acc); }
+  .fcs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .fc { text-align: center; padding: 6px 2px; border-radius: 8px; background: rgba(255,255,255,.05); font-size: 11px; color: var(--mut); }
+  .fc.on { background: rgba(245,165,36,.25); color: var(--txt); box-shadow: inset 0 0 0 1px rgba(245,165,36,.7); }
+  .hint { font-size: 12px; color: var(--mut); margin-top: 6px; }
+  .warnbox { font-size: 12px; color: #fcd9a0; background: rgba(245,165,36,.1); border: 1px solid rgba(245,165,36,.35);
+             border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
+  .res { font-size: 13px; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
+  td, th { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--mut); font-weight: 500; }
+  td input { min-height: 28px; padding: 2px 6px; font-size: 12px; }
+  .arm { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 8px 0; }
+  .arm input { width: 18px; height: 18px; accent-color: var(--warn); }
+  #log { font: 12px/1.35 var(--mono); height: 420px; overflow-y: auto; background: rgba(0,0,0,.25);
+         border-radius: 10px; padding: 8px; }
+  #log .ERR { color: #fca5a5; } #log .TX { color: #8fd3ff; } #log .EV { color: #fcd9a0; } #log .PC { color: #b8f7c8; }
+  .toast { position: fixed; bottom: 18px; right: 18px; padding: 10px 14px; border-radius: 12px; background: #1d2633;
+           border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.5); opacity: 0; transition: opacity .25s;
+           pointer-events: none; max-width: 460px; }
+  .toast.show { opacity: 1; }
+  .toast.err { border-color: rgba(239,68,68,.7); }
+  .big { font-size: 18px; min-height: 52px; }
+  .mut { color: var(--mut); }
+  @media (max-width: 1100px) { body { grid-template-columns: 1fr; overflow: auto; } #right { grid-template-rows: 340px 340px; } }
+  input.bad { border-color: #e5484d !important; background: #3a1d1f !important; }
+</style>
+</head>
+<body>
+<div id="left" class="panel">
+  <div class="head">
+    <h1>R1 <small>caracterización y control</small></h1>
+    <div class="pills">
+      <div class="pill" id="pHost"><i class="dot"></i>HOST</div>
+      <div class="pill" id="pMain"><i class="dot"></i>MAIN</div>
+      <div class="pill" id="pAux"><i class="dot"></i>AUX</div>
+    </div>
+  </div>
+  <div class="conn">
+    <select id="port"></select>
+    <button class="b acc" id="btnConn">Conectar</button>
+  </div>
+  <button class="stopall" id="btnStop" title="Esc o Espacio">■ PARAR TODO <small>(Esc / Espacio)</small></button>
+  <div class="tabs">
+    <button class="tab sel" data-p="control">Control</button>
+    <button class="tab" data-p="tests">Pruebas</button>
+    <button class="tab" data-p="pos">Posición</button>
+    <button class="tab" data-p="params">Parámetros</button>
+    <button class="tab" data-p="log">Registro</button>
+  </div>
+
+  <div class="pages">
+    <!-- ============================== CONTROL ============================== -->
+    <div class="page sel" id="pg-control">
+      <div class="card">
+        <h3>Conjunto <em id="refTxt">sin cero</em></h3>
+        <div class="row">
+          <button class="b warn" id="btnZero">Fijar cero ahora</button>
+          <div class="mut" style="font-size:12px">La pose actual pasa a ser 0 en todas las juntas.</div>
+        </div>
+        <div class="fcs" style="margin-top:10px">
+          <div class="fc" id="fc_base">FC base</div><div class="fc" id="fc_hombro">FC hombro</div>
+          <div class="fc" id="fc_codo">FC codo</div><div class="fc" id="fc_c1">FC c1</div>
+          <div class="fc" id="fc_c2">FC c2</div><div class="fc" id="fc_ventosa">ventosa</div>
+        </div>
+      </div>
+      <div id="dcCards"></div>
+      <div id="stCards"></div>
+      <div class="card">
+        <h3>Herramienta y bomba</h3>
+        <div class="grid2">
+          <button class="b" id="btnTool">Herramienta: OFF</button>
+          <button class="b" id="btnPump">Bomba: OFF</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================== PRUEBAS ============================== -->
+    <div class="page" id="pg-tests">
+      <div class="warnbox">Los motores son muy fuertes: las pruebas las ejecuta el MCU con tope de PWM
+        (TEST_UCAP), recorrido máximo, corte por FC, por bloqueo y por pérdida de enlace. Empezar con valores bajos.</div>
+      <div class="card">
+        <h3>Prueba de motor DC</h3>
+        <div class="grid2">
+          <div><div class="lbl">Junta</div><select id="tJoint"><option>BASE</option><option>HOMBRO</option></select></div>
+          <div><div class="lbl">Prueba</div><select id="tType"></select></div>
+        </div>
+        <div class="hint" id="tDesc"></div>
+        <div class="grid4" id="tArgs" style="margin-top:8px"></div>
+        <label class="arm"><input type="checkbox" id="tArm"> Eje libre y zona despejada (confirmo antes de mover)</label>
+        <div class="row">
+          <button class="b go big" id="btnTest">▶ Iniciar prueba</button>
+          <button class="b red big fix" id="btnAbort">Abortar</button>
+          <button class="b warn big fix" id="btnMark" title="Tecla M">MARCA (M)</button>
+        </div>
+        <div class="grid4" style="margin-top:8px">
+          <div class="stat"><span>Estado</span><b id="tState">—</b></div>
+          <div class="stat"><span>Muestras</span><b id="tN">0</b></div>
+          <div class="stat"><span>Marcas</span><b id="tMarks">0</b></div>
+          <div class="stat"><span>Motivo</span><b id="tReason">—</b></div>
+        </div>
+        <label class="arm"><input type="checkbox" id="tAuto" checked> Descargar y analizar al terminar</label>
+        <button class="b" id="btnFetch">Descargar datos de la última prueba</button>
+      </div>
+      <div class="card" id="resCard" hidden>
+        <h3>Resultado <em id="resName"></em></h3>
+        <div class="res" id="resTxt"></div>
+        <table id="resTbl" style="margin-top:8px"></table>
+        <div class="row" id="resSugBox" style="margin-top:8px">
+          <div id="resSug" class="mut" style="font:12px var(--mono)"></div>
+          <button class="b acc" id="btnApplySug">Aplicar sugeridos</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Pruebas guardadas <em>runs/*.csv</em></h3>
+        <div class="row"><select id="runs"></select><button class="b" id="btnRun">Ver</button></div>
+      </div>
+      <div class="card">
+        <h3>Steppers: buscar final de carrera (SEEK)</h3>
+        <div class="grid4">
+          <div><div class="lbl">Junta</div><select id="sJoint"><option>CODO</option><option>CARRITO</option></select></div>
+          <div><div class="lbl">Vel (±)</div><input type="text" inputmode="decimal" id="sVel" value="-10" step="any"></div>
+          <div><div class="lbl">Máximo</div><input type="text" inputmode="decimal" id="sMax" value="0" step="any"></div>
+          <div><div class="lbl">&nbsp;</div><button class="b go" id="btnSeek" style="width:100%">Buscar FC</button></div>
+        </div>
+        <div class="hint">Gira hasta que se presiona el FC de ese sentido y guarda los pasos (el carrito ignora los
+          límites por software). Usar velocidad baja. Con dos búsquedas (FC1 → FC2) y la distancia medida:
+          MM_PER_REV = 200 · distancia / pasos. Repetir para ver si pierde pasos.</div>
+        <div class="grid2" style="margin-top:8px">
+          <div class="stat"><span>Codo · pasos en el FC</span><b id="seekCodo">—</b></div>
+          <div class="stat"><span>Carrito · pasos en el FC</span><b id="seekCart">—</b></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================== POSICION ============================== -->
+    <div class="page" id="pg-pos">
+      <div class="card">
+        <h3>Control de posición (PID) <em id="pMode">—</em></h3>
+        <div class="grid2">
+          <div><div class="lbl">Junta</div><select id="pJoint"><option>BASE</option><option>HOMBRO</option></select></div>
+          <div><div class="lbl">Objetivo [°]</div><input type="text" inputmode="decimal" id="pTarget" value="0" step="any"></div>
+        </div>
+        <input type="range" id="pSlider" min="-90" max="90" step="0.5" value="0" style="margin-top:8px">
+        <div class="row">
+          <button class="b go" id="btnGo">Ir (requiere cero)</button>
+          <button class="b fix" data-rel="-10">−10</button><button class="b fix" data-rel="-1">−1</button>
+          <button class="b fix" data-rel="1">+1</button><button class="b fix" data-rel="10">+10</button>
+        </div>
+        <div class="grid4" style="margin-top:8px">
+          <div class="stat"><span>Ángulo</span><b id="pDeg">—</b></div>
+          <div class="stat"><span>Referencia</span><b id="pRef">—</b></div>
+          <div class="stat"><span>Error</span><b id="pErr">—</b></div>
+          <div class="stat"><span>u [%]</span><b id="pU">—</b></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Ganancias <em>genéricas hasta identificar</em></h3>
+        <div class="grid4">
+          <div><div class="lbl">Kp</div><input type="text" inputmode="decimal" id="gKP" step="any"></div>
+          <div><div class="lbl">Ki</div><input type="text" inputmode="decimal" id="gKI" step="any"></div>
+          <div><div class="lbl">Kd</div><input type="text" inputmode="decimal" id="gKD" step="any"></div>
+          <div><div class="lbl">&nbsp;</div><button class="b acc" id="btnPid" style="width:100%">Enviar</button></div>
+        </div>
+        <div class="hint">u [%] = Kp·e + Ki·∫e + Kd·de/dt, e en grados de junta. Se guardan en motor_params.json.
+          Decimales con coma o punto.</div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <button class="b fix" id="btnFF" style="min-width:230px">Prealimentación: —</button>
+          <span class="hint" id="ffTxt" style="margin:0"></span>
+        </div>
+        <div class="hint">Prealimentación del perfil: u += KFF_V·vref + KFF_A·aref. Actúa en los movimientos con perfil
+          (POS y PID_STEP con perfil); con escalón puro no hace nada.</div>
+      </div>
+      <div class="card">
+        <h3>Diseño a partir del modelo <em id="mdlTxt">sin modelo</em></h3>
+        <div class="grid4">
+          <div><div class="lbl">Escalón [°]</div><input type="text" inputmode="decimal" id="dStep" value="10" step="any"></div>
+          <div><div class="lbl">Sobrepico máx [%]</div><input type="text" inputmode="decimal" id="dOs" value="10" step="any"></div>
+          <div><div class="lbl">u máx [%]</div><input type="text" inputmode="decimal" id="dUmax" value="60" step="any"></div>
+          <div><div class="lbl">&nbsp;</div><button class="b acc" id="btnDesign" style="width:100%">Diseñar</button></div>
+        </div>
+        <div class="res" id="dRes" style="margin-top:8px"></div>
+        <button class="b go" id="btnUseGains" hidden style="margin-top:6px">Usar estas ganancias</button>
+      </div>
+      <div class="card">
+        <h3>Validación: escalón a lazo cerrado (PID_STEP)</h3>
+        <div class="grid4">
+          <div><div class="lbl">Escalón [°]</div><input type="text" inputmode="decimal" id="vStep" value="10" step="any"></div>
+          <div><div class="lbl">Duración [ms]</div><input type="text" inputmode="decimal" id="vDur" value="4500" step="any"></div>
+          <div><div class="lbl">Perfil</div><select id="vProf"><option value="1" selected>VMAX/ACCEL (+ prealim.)</option><option value="0">escalón</option></select></div>
+          <div><div class="lbl">&nbsp;</div><button class="b go" id="btnVal" style="width:100%">Correr</button></div>
+        </div>
+        <label class="arm"><input type="checkbox" id="vArm"> Zona despejada</label>
+        <div class="hint" id="vHint">El resultado aparece en Pruebas y en el gráfico, junto con la simulación del modelo.</div>
+      </div>
+    </div>
+
+    <!-- ============================== PARAMETROS ============================== -->
+    <div class="page" id="pg-params">
+      <div class="card">
+        <h3>Parámetros <em>motor_params.json</em></h3>
+        <div class="row">
+          <select id="prJoint"><option>BASE</option><option>HOMBRO</option><option>CODO</option><option>CARRITO</option></select>
+          <button class="b" id="btnPrSave">Guardar</button>
+          <button class="b acc" id="btnPrPush">Guardar y enviar</button>
+        </div>
+        <table id="prTbl" style="margin-top:8px"></table>
+        <div class="row" style="margin-top:10px">
+          <button class="b" id="btnPushAll">Enviar todos al robot</button>
+          <button class="b warn" id="btnNvs">Guardar en el robot (NVS)</button>
+        </div>
+        <label class="arm"><input type="checkbox" id="prAuto"> Enviar todos al conectar</label>
+        <div class="hint" id="prModel"></div>
+      </div>
+    </div>
+
+    <!-- ============================== REGISTRO ============================== -->
+    <div class="page" id="pg-log">
+      <div id="log"></div>
+      <div class="row">
+        <input type="text" id="cmd" placeholder="Comando para el HOST (HELP)">
+        <button class="b acc" id="btnCmd">Enviar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="right">
+  <div class="panel" id="view3d">
+    <canvas id="c3d"></canvas>
+    <div class="hud">Arrastrar para rotar · rueda para acercar<br>
+      carrito <b id="h_cart">0</b> mm · base <b id="h_base">0</b>° · hombro <b id="h_hombro">0</b>° · codo <b id="h_codo">0</b>°</div>
+  </div>
+  <div class="panel" id="plotBox">
+    <div class="ph"><span id="plotTitle">En vivo</span>
+      <span><select id="plotSrc" style="min-height:26px;padding:2px 6px;font-size:12px;width:auto">
+        <option value="live">En vivo</option><option value="run">Última prueba</option><option value="design">Diseño</option></select></span></div>
+    <canvas id="plot"></canvas>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="three.min.js"></script>
+<script src="plot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

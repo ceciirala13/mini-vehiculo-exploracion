@@ -1,0 +1,9 @@
+# HOST MCU
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_FREERTOS_HZ=1000
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# Logs por el UART0 (puerto "UART" de la placa); el USB nativo queda libre para el protocolo con la PC (F3)
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+# Sin consola secundaria por USB: los logs no se mezclan con el protocolo de la PC
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_0=y

@@ -20,6 +20,7 @@
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "nvs_flash.h"
+#include "esp_app_desc.h"
 
 #include "app_config.h"
 #include "rover_types.h"
@@ -29,6 +30,7 @@
 #include "dc_motors.h"
 #include "motion_control.h"
 #include "encoders.h"
+#include "battery.h"
 #include "vehicle_state.h"
 #include "camera_service.h"
 #include "drive_command.h"
@@ -70,7 +72,7 @@ static void env_task(void *arg)
     while (1) {
         if (s_bme_present) {
             bme690_sensor_data_t env = {0};
-            bool ok = (bme690_sensor_read(&env) == ESP_OK);   /* blocks ~160 ms (heater) */
+            bool ok = (bme690_sensor_read(&env) == ESP_OK);   /* blocks ~10 ms (forced mode) */
             vehicle_state_set_env(&env, ok);
         }
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(TASK_ENV_PERIOD_MS));
@@ -88,19 +90,22 @@ static void status_log_task(void *arg)
     while (1) {
         rover_telemetry_t t;
         drive_command_state_t cmd;
+        battery_state_t bat;
         telemetry_build(&t);
         drive_command_get(&cmd);
+        battery_get(&bat);
 
         ESP_LOGI("TELEMETRY",
                  "st=%u flags=0x%02X | cmd %.1f%% %.1fdeg%s%s | L:%.1f%% R:%.1f%% steer:%.1f | "
                  "enc L:%.1frpm(%ld) R:%.1frpm(%ld) %.2fm | "
-                 "T:%.1fC H:%.1f%% P:%.1fhPa | R:%.1f P:%.1f Y:%.1f | sta:%d cam:%.1ffps | heap:%u psram:%u",
+                 "T:%.1fC H:%.1f%% P:%.1fhPa | R:%.1f P:%.1f Y:%.1f | bat M:%.2fV%s C:%.2fV%s | sta:%d cam:%.1ffps | heap:%u psram:%u",
                  t.motion_state, t.status,
                  cmd.speed_pct, cmd.steer_deg, cmd.client_active ? "" : " (no client)", cmd.estop ? " ESTOP" : "",
                  t.motor_left_pct, t.motor_right_pct, t.steer_deg,
                  t.wheel_rpm_left, (long)t.enc_count_left, t.wheel_rpm_right, (long)t.enc_count_right, t.odom_m,
                  t.temp_c, t.hum_pct, t.press_hpa,
                  t.roll_deg, t.pitch_deg, t.yaw_deg,
+                 bat.motors.volt, bat.motors.present ? "" : "(N/C)", bat.ctrl.volt, bat.ctrl.present ? "" : "(N/C)",
                  wifi_ap_station_count(), camera_service_get_fps(),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
@@ -117,7 +122,9 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "=================================================");
     ESP_LOGI(TAG, "  MINI VEHICULO EXPLORACION - SINGLE BOARD (S3)  ");
-    ESP_LOGI(TAG, "  Firmware v%d                                   ", ROVER_FW_VERSION);
+    char sha[9];
+    esp_app_get_elf_sha256(sha, sizeof(sha));
+    ESP_LOGI(TAG, "  Firmware v%d, build %s (same id as 'Firmware' in the GUI)", ROVER_FW_VERSION, sha);
     ESP_LOGI(TAG, "=================================================");
     ESP_LOGI(TAG, "PSRAM: %u KB free", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 
@@ -153,6 +160,10 @@ void app_main(void)
     s_bme_present = (bme690_sensor_init() == ESP_OK);
     if (!s_bme_present) {
         ESP_LOGE(TAG, "BME690 init failed! Check wiring on SDA=GPIO%d, SCL=GPIO%d", BME690_PIN_SDA, BME690_PIN_SCL);
+    }
+
+    if (battery_init() != ESP_OK) {
+        ESP_LOGE(TAG, "Battery ADC not available (motors GPIO%d, control GPIO%d)", BAT_MOTORS_PIN, BAT_CTRL_PIN);
     }
 
     /* 4. Real-time tasks (core 1). The motors stay DISARMED until a neutral command arrives. */

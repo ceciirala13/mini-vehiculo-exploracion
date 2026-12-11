@@ -1,0 +1,72 @@
+{
+  "BASE": {
+    "ACCEL": 40.0,
+    "CPR": 35490.0,
+    "DEADBAND": 0.8,
+    "ENC_SIGN": -1.0,
+    "FC_STOP": 1.0,
+    "FF_ON": true,
+    "GEAR": 1.0,
+    "GRAV": 0.0,
+    "GRAV_OFS": 0.0,
+    "HOLD_LINK": 1.0,
+    "KD": 0.54304,
+    "KFF_A": 0.07506,
+    "KFF_V": 1.3771,
+    "KI": 0.0,
+    "KP": 39.8492,
+    "MOTOR_SIGN": 1.0,
+    "SETTLE_MS": 300.0,
+    "SLEW": 200.0,
+    "STALL_U": 30.0,
+    "TEST_UCAP": 40.0,
+    "TOL": 0.5,
+    "U_MAX": 60.0,
+    "VMAX": 20.0,
+    "modelo": {
+      "K": 0.72618,
+      "tau": 0.05451,
+      "u0": 1.0
+    }
+  },
+  "CARRITO": {
+    "MM_PER_REV": 150.8
+  },
+  "CODO": {
+    "GEAR": 6.0
+  },
+  "HOMBRO": {
+    "ACCEL": 40.0,
+    "CPR": 46091.5,
+    "DEADBAND": 2.6,
+    "ENC_SIGN": 1.0,
+    "FC_STOP": 1.0,
+    "FF_ON": true,
+    "GEAR": 1.0,
+    "GRAV": 11.17,
+    "GRAV_OFS": -4.0,
+    "HOLD_LINK": 1.0,
+    "KD": 0.50818,
+    "KFF_A": 0.10589,
+    "KFF_V": 1.6223,
+    "KI": 0.0,
+    "KP": 31.1432,
+    "MOTOR_SIGN": -1.0,
+    "SETTLE_MS": 300.0,
+    "SLEW": 200.0,
+    "STALL_U": 30.0,
+    "TEST_UCAP": 40.0,
+    "TOL": 0.5,
+    "U_MAX": 60.0,
+    "VMAX": 20.0,
+    "modelo": {
+      "K": 0.6164,
+      "tau": 0.06527,
+      "u0": 3.25
+    }
+  },
+  "_nota": "Valores que la PC manda al robot (PARAM). BASE: JGB37-520 1:810, 11 PPR -> CPR 35640. HOMBRO: 36GP-555, 16 PPR, reduccion a confirmar (1:369 -> CPR 23616).",
+  "config": {
+    "enviar_al_conectar": true
+  }
+}
